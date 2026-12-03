@@ -1,5 +1,5 @@
 /*
- * BLE beacon (Eddystone-URL, non-connectable) + LED blinking every 1 s.
+ * BLE beacon (Eddystone-URL, non-connectable) + two LEDs alternating every 1 s.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -17,8 +17,11 @@
 
 #define BLINK_INTERVAL_MS 1000
 
-/* LED0 on the nRF54L15 DK (devicetree alias "led0") */
-static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
+/* LED0 and LED1 on the nRF54L15 DK (devicetree aliases "led0" and "led1") */
+static const struct gpio_dt_spec leds[] = {
+	GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios),
+	GPIO_DT_SPEC_GET(DT_ALIAS(led1), gpios),
+};
 
 /* Advertising data: Eddystone-URL "https://www.nordicsemi.com" */
 static const struct bt_data ad[] = {
@@ -67,15 +70,19 @@ int main(void)
 
 	printk("Starting Beacon + Blinky\n");
 
-	if (!gpio_is_ready_dt(&led)) {
-		printk("LED GPIO not ready\n");
-		return 0;
-	}
+	/* LED0 starts off and LED1 starts on, so the two LEDs alternate */
+	for (size_t i = 0; i < ARRAY_SIZE(leds); i++) {
+		if (!gpio_is_ready_dt(&leds[i])) {
+			printk("LED%zuGPIO not ready\n", i);
+			return 0;
+		}
 
-	err = gpio_pin_configure_dt(&led, GPIO_OUTPUT_INACTIVE);
-	if (err) {
-		printk("LED configure failed (err %d)\n", err);
-		return 0;
+		err = gpio_pin_configure_dt(&leds[i],
+					    i == 0 ? GPIO_OUTPUT_INACTIVE : GPIO_OUTPUT_ACTIVE);
+		if (err) {
+			printk("LED%zuconfigure failed (err %d)\n", i, err);
+			return 0;
+		}
 	}
 
 	/* Bluetooth runs in its own threads; advertising continues in the background */
@@ -84,9 +91,11 @@ int main(void)
 		printk("Bluetooth init failed (err %d)\n", err);
 	}
 
-	/* Blink LED every 1 s concurrently with advertising */
+	/* Toggle both LEDs every 1 s concurrently with advertising */
 	while (1) {
-		gpio_pin_toggle_dt(&led);
+		for (size_t i = 0; i < ARRAY_SIZE(leds); i++) {
+			gpio_pin_toggle_dt(&leds[i]);
+		}
 		k_msleep(BLINK_INTERVAL_MS);
 	}
 
